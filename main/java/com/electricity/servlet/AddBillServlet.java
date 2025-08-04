@@ -1,0 +1,71 @@
+package com.electricity.servlet;
+
+import com.electricity.dao.DBConnection;
+import jakarta.servlet.*;
+import jakarta.servlet.http.*;
+import java.io.IOException;
+import java.sql.*;
+
+public class AddBillServlet extends HttpServlet {
+    @Override
+    protected void doPost(HttpServletRequest req, HttpServletResponse resp) 
+            throws ServletException, IOException {
+
+        String customerID = req.getParameter("customerID");
+        String billNumber = req.getParameter("billNumber");
+        String billDate = req.getParameter("billDate");
+        String amount = req.getParameter("amount");
+
+        try (Connection con = DBConnection.getConnection()) {
+
+            // Validate customer exists
+            PreparedStatement checkCust = con.prepareStatement(
+                "SELECT 1 FROM Customer WHERE CustomerID=?"
+            );
+            checkCust.setString(1, customerID);
+            ResultSet rc = checkCust.executeQuery();
+            if (!rc.next()) {
+                req.setAttribute("error", "Invalid Consumer No. Does not exist.");
+                req.getRequestDispatcher("addBill.jsp").forward(req, resp);
+                return;
+            }
+
+            // Prevent duplicate Bill Number for same customer
+            PreparedStatement checkDup = con.prepareStatement(
+                "SELECT 1 FROM Bill WHERE CustomerID=? AND BillNumber=?"
+            );
+            checkDup.setString(1, customerID);
+            checkDup.setInt(2, Integer.parseInt(billNumber));
+            ResultSet rd = checkDup.executeQuery();
+            if (rd.next()) {
+                req.setAttribute("error", "Bill already exists for this Consumer and Bill Number.");
+                req.getRequestDispatcher("addBill.jsp").forward(req, resp);
+                return;
+            }
+
+            // Insert bill
+            PreparedStatement ps = con.prepareStatement(
+                "INSERT INTO Bill (BillID, CustomerID, BillNumber, Amount, IsPaid, BillDate) " +
+                "VALUES (?, ?, ?, ?, false, ?)"
+            );
+
+            int billID = (int) (System.currentTimeMillis() % Integer.MAX_VALUE);
+
+            ps.setInt(1, billID);
+            ps.setString(2, customerID);
+            ps.setInt(3, Integer.parseInt(billNumber));
+            ps.setBigDecimal(4, new java.math.BigDecimal(amount));
+            ps.setDate(5, java.sql.Date.valueOf(billDate));
+
+            ps.executeUpdate();
+
+            req.setAttribute("success", "Bill successfully added! Bill ID: " + billID);
+            req.getRequestDispatcher("addBill.jsp").forward(req, resp);
+
+        } catch (Exception e) {
+            e.printStackTrace();
+            req.setAttribute("error", "Error saving bill. Please try again.");
+            req.getRequestDispatcher("addBill.jsp").forward(req, resp);
+        }
+    }
+}
